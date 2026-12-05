@@ -1,0 +1,120 @@
+# Blockchain primitives: exact math, hashes, Merkle proofs, ed25519.
+
+fn tx(from, to, amount):
+    let t = map_new()
+    map_set(t, "from", from)
+    map_set(t, "to", to)
+    map_set(t, "amount", amount)
+    return t
+
+fn evt(block, txid):
+    let e = map_new()
+    map_set(e, "block", block)
+    map_set(e, "tx", txid)
+    return e
+
+fn main():
+    # --- hashes (hex output) ---
+    print(sha256("hello"))
+    print(keccak256("hello"))
+    print(blake3("hello"))
+    print(stable_hash([1, "two", true]))
+
+    # --- bigint: exact arithmetic beyond int64 ---
+    let a = bigint("123456789012345678901234567890")
+    let b = bigint("987654321098765432109876543210")
+    let product = a * b
+    print(product)
+    print(bigint_to_str(product))
+    print(bigint_to_hex(bigint("255")))
+    print(bigint_cmp(a, b))          # -1
+    print(bigint_gcd(bigint("1071"), bigint("462")))  # 21
+    print(bigint_pow(bigint("2"), 100))
+    print(bigint_div(bigint("-7"), bigint("2")))      # truncates toward zero -> -3
+    print(bigint_mod(bigint("-7"), bigint("2")))      # -1
+
+    # --- fixed-point: exact money math at 8 decimals ---
+    let price = fixed("19.99")
+    let qty = fixed(3)
+    let total = price * qty
+    print(total)                    # 59.97
+    print(fixed_to_str(total + fixed("0.01")))   # 59.98
+    print(fixed_div(fixed("1"), fixed("3")))     # 0.33333333
+    print(fixed_cmp(fixed("2.5"), fixed("2.50")))  # 0
+    print(fixed_to_int(fixed("-7.9")))           # -7 (truncation)
+
+    # mixing fixed with float is rejected — keeps money paths exact:
+    # let bad = fixed("1.5") + 0.5
+
+    # --- merkle tree ---
+    let leaves = ["tx1", "tx2", "tx3", "tx4", "tx5"]
+    let root = merkle_root(leaves)
+    print(root)
+    let proof = merkle_proof(leaves, 2)
+    print(merkle_verify("tx3", 2, proof, root))   # true
+    print(merkle_verify("txX", 2, proof, root))   # false
+    print(merkle_verify("tx5", 4, merkle_proof(leaves, 4), root))  # true (odd tail)
+
+    # --- ed25519 signatures ---
+    let seed = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    let kp = ed25519_keypair(seed)
+    let secret = kp[0]
+    let pub = kp[1]
+    let sig = ed25519_sign(secret, "payment of 42.00")
+    print(ed25519_verify(pub, "payment of 42.00", sig))  # true
+    print(ed25519_verify(pub, "payment of 43.00", sig))  # false
+
+    # deterministic: same seed -> same keypair
+    let kp2 = ed25519_keypair(seed)
+    print(kp2[1] == pub)              # true
+
+    # batch verify: list of [pub, msg, sig]
+    let sig_a = ed25519_sign(secret, "a")
+    let sig_b = ed25519_sign(secret, "b")
+    let batch = [[pub, "a", sig_a], [pub, "b", sig_b]]
+    print(ed25519_verify_batch(batch))            # true
+    let bad_batch = [[pub, "a", sig_a], [pub, "c", sig_b]]
+    print(ed25519_verify_batch(bad_batch))        # false
+
+    # --- batch helpers over lists ---
+    let nums = [1, 2, 3, 4, 5, 6]
+    let doubled = batch_map(nums, fn(x: int) => x * 2)
+    print(doubled)
+    let big = batch_filter(nums, fn(x: int) => x > 3)
+    print(big)
+    print(batch_all(nums, fn(x: int) => x > 0))   # true
+    print(batch_any(nums, fn(x: int) => x > 5))   # true
+
+    # --- state diff ---
+    let m1 = map_new()
+    map_set(m1, "a", 1)
+    map_set(m1, "b", 2)
+    let m2 = map_new()
+    map_set(m2, "b", 3)
+    map_set(m2, "c", 4)
+    let diff = map_diff(m1, m2)
+    print(diff)
+
+    # --- payments: atomic batch validation + apply ---
+    let balances = map_new()
+    map_set(balances, "alice", fixed("10.00"))
+    map_set(balances, "bob", fixed("5.00"))
+    let transfers = [tx("alice", "bob", fixed("3.00")), tx("bob", "alice", fixed("1.00"))]
+    let settled = payments_apply(transfers, balances)
+    print(map_get(settled, "alice"))   # 8.00
+    print(map_get(settled, "bob"))     # 7.00
+    # original map unchanged — rollback is just not using the result:
+    print(map_get(balances, "alice"))  # 10.00
+    # insufficient funds -> clean error:
+    # payments_apply([tx("alice", "bob", fixed("99"))], balances)
+
+    # --- event/log indexing ---
+    let events = [evt(1, "pay-a"), evt(2, "pay-b"), evt(1, "pay-c")]
+    let by_block = logs_index(events, "block")
+    print(map_get(by_block, "1"))      # two events from block 1
+
+    # --- strict state consistency ---
+    print(state_equal(m1, m1))            # true
+    print(state_equal(m1, m2))            # false
+    # floats cannot enter canonical/state paths:
+    # print(stable_hash(0.5))             # error: use fixed() or bigint()

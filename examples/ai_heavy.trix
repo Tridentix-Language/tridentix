@@ -1,0 +1,110 @@
+# AI primitives: tensors, matmul, reductions, text/token pipeline, vectors.
+# NOTE: tensors are moved into calls — borrow() shares them for reuse.
+
+fn main():
+    # --- tensor creation & shape ---
+    let a = tensor([1, 2, 3, 4])
+    let b = tensor.reshape(a, [2, 2])
+    print(tensor.shape(b))              # [2, 2]
+
+    let m1 = tensor([[1, 2], [3, 4]])
+    let m2 = tensor([[5, 6], [7, 8]])
+
+    # native tensor ops (same shape)
+    let sum_t = borrow(m1) + borrow(m2)
+    print(tensor.to_list(sum_t))        # [6, 8, 10, 12]
+    let scaled = borrow(m1) * 10
+    print(tensor.to_list(scaled))
+
+    # matmul: [2,2] @ [2,2]
+    let prod = tensor.matmul(borrow(m1), borrow(m2))
+    print(tensor.shape(prod))           # [2, 2]
+    print(tensor.to_list(borrow(prod))) # [19, 22, 43, 50]
+
+    # matmul vector cases
+    let v = tensor([1, 2])
+    print(tensor.matmul(borrow(v), borrow(v)))   # 5 (1-D @ 1-D -> scalar)
+    print(tensor.matmul(borrow(m1), borrow(v)))  # [5, 11] mat-vec
+    print(tensor.matmul(borrow(v), borrow(m1)))  # [7, 10] vec-mat
+
+    # reductions
+    print(tensor.sum(borrow(prod)))     # 134
+    print(tensor.mean(borrow(prod)))    # 33.5
+    print(tensor.max(borrow(prod)))     # 50
+    print(tensor.min(borrow(prod)))     # 19
+
+    # softmax over flattened elements
+    let sm = tensor.softmax(tensor([1, 2, 3]))
+    print(tensor.to_list(sm))
+
+    # transpose / flatten / slice
+    print(tensor.to_list(tensor.transpose(borrow(m1))))   # [1, 3, 2, 4]
+    print(tensor.to_list(tensor.flatten(borrow(prod))))
+    print(tensor.to_list(tensor.slice(borrow(prod), 1, 3)))       # flat [22, 43]
+    print(tensor.shape(tensor.slice_axis(borrow(prod), 0, 1, 1))) # [1, 2]
+
+    # random + conversions
+    let rng = rand_new(42)
+    let r = tensor.rand([2, 2], rng)
+    print(tensor.shape(r))
+    let ri = tensor.randint([4], rand_new(7), 1, 6)
+    print(tensor.to_ints(ri))
+    print(tensor.to_ints(tensor([1.0, 2.0, 3.0])))
+
+    # --- text / token pipeline ---
+    let text = "the quick brown fox jumps over the lazy dog"
+    let tokens = str_tokens(text)
+    print(len(tokens))                  # 9
+    print(str_chunks(text, 10, 4))
+    print(list_chunk([1, 2, 3, 4, 5], 2))
+    print(list_window([1, 2, 3, 4], 3, 1))
+
+    let bytes = str_bytes("hi")
+    print(bytes)                        # [104, 105]
+    print(bytes_str(bytes))             # hi
+
+    # --- vector ops (embeddings) ---
+    let e1 = [1.0, 2.0, 3.0]
+    let e2 = [4.0, 5.0, 6.0]
+    print(vec_dot(e1, e2))              # 32
+    print(vec_l2_norm(e1))
+    print(cosine_similarity(e1, e2))
+    print(vec_normalize(e1))
+
+    # --- failure edge cases (all caught, none crash) ---
+    try:
+        let bad = tensor.matmul(borrow(m1), tensor.ones([3, 3]))
+        print("should not reach")
+    catch e:
+        print("matmul shape mismatch caught:")
+        print(e)
+
+    try:
+        let bad2 = tensor.slice(borrow(prod), 0, 999)
+        print("should not reach")
+    catch e:
+        print("slice OOB caught:")
+        print(e)
+
+    try:
+        let bad3 = tensor.to_ints(tensor([1.5, 2.0]))
+        print("should not reach")
+    catch e:
+        print("to_ints non-integral caught:")
+        print(e)
+
+    try:
+        let bad4 = cosine_similarity([0.0, 0.0, 0.0], e1)
+        print("should not reach")
+    catch e:
+        print("zero-norm caught:")
+        print(e)
+
+    try:
+        let bad5 = tensor.div(borrow(m1), 0)
+        print("should not reach")
+    catch e:
+        print("div-by-zero caught:")
+        print(e)
+
+    print("ai_heavy done")
